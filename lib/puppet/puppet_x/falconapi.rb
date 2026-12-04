@@ -122,6 +122,53 @@ class FalconApi
     end
   end
 
+  # Reveals the maintenance (uninstall) token for a host, or the bulk maintenance token.
+  # - device_id - the host AID, or 'MAINTENANCE' for the bulk maintenance token.
+  # - audit_message - the audit message the Falcon API records with the reveal.
+  # @return [Puppet::Pops::Types::PSensitiveType::Sensitive] the maintenance token
+  def reveal_uninstall_token(device_id, audit_message)
+    url_path = '/policy/combined/reveal-uninstall-token/v1'
+    token = @bearer_token.respond_to?(:unwrap) ? @bearer_token.unwrap : @bearer_token
+
+    request = Net::HTTP::Post.new(url_path)
+    request['Content-Type'] = 'application/json'
+    request['Authorization'] = "Bearer #{token}"
+    request['User-Agent'] = "crowdstrike-puppet/#{@module_version}"
+    request.body = { device_id: device_id, audit_message: audit_message }.to_json
+
+    resp = @http_client.request(request)
+
+    case resp
+    when Net::HTTPSuccess then
+      uninstall_token = begin
+                          resource = (JSON.parse(resp.read_body)['resources'] || [])[0]
+                          resource['uninstall_token'] if resource.is_a?(Hash)
+                        rescue JSON::ParserError, NoMethodError, TypeError
+                          nil
+                        end
+
+      if uninstall_token.nil? || uninstall_token.to_s.empty?
+        raise Puppet::Error, sanitize_error_message("Falcon API returned no maintenance token when calling #{url_path} for device_id '#{device_id}'")
+      end
+
+      Puppet::Pops::Types::PSensitiveType::Sensitive.new(uninstall_token)
+    when Net::HTTPUnauthorized then
+      raise Puppet::Error, 'Falcon API rejected the bearer token (HTTP 401) while revealing the maintenance token. ' \
+        'It may have expired because a cached catalog or a long run outlived it; run Puppet again to compile a fresh catalog.'
+    when Net::HTTPForbidden then
+      raise Puppet::Error, "Falcon API client is missing the 'Sensor update policies: Write' scope required to reveal maintenance tokens (HTTP 403)."
+    else
+      # Drop resources from the error body, since resources would hold tokens.
+      error_body = begin
+                     parsed = JSON.parse(resp.body.to_s)
+                     parsed.is_a?(Hash) ? parsed.reject { |key, _| key == 'resources' }.to_json : ''
+                   rescue JSON::ParserError
+                     resp.body.to_s
+                   end
+      raise Puppet::Error, sanitize_error_message("Falcon API error when calling #{url_path} - #{resp.code} #{resp.message} #{error_body}")
+    end
+  end
+
   # Private class methods
   private
 

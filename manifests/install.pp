@@ -32,6 +32,10 @@ class falcon::install {
           proxy_port     => $falcon::sensor_dl_proxy_port,
           before         => Package['falcon'],
         }
+
+        if $falcon::maintenance_token_value {
+          Sensor_download['Download Sensor Package'] -> Falcon_maintenance_token['falcon package']
+        }
       }
 
       if $falcon::version_manage {
@@ -60,6 +64,16 @@ class falcon::install {
     }
 
     if $facts['kernel'] == 'windows' {
+      # falcon_windows is the windows provider plus downgrades and maintenance tokens.
+      $requested_provider = $falcon::package_options['provider']
+      if !$requested_provider or $requested_provider in ['windows', 'falcon_windows'] {
+        $windows_provider = { 'provider' => 'falcon_windows' }
+      } elsif $falcon::maintenance_token_value {
+        fail('maintenance_token on Windows requires the windows package provider')
+      } else {
+        $windows_provider = {}
+      }
+
       unless $falcon::cid {
         fail('CID is required to install the Falcon Sensor on Windows')
       }
@@ -74,13 +88,37 @@ class falcon::install {
 
       $_package_options = {
         'install_options' => ['/install', '/quiet', '/norestart'] + falcon::win_install_options($install_args),
-      } + $package_options
+        'uninstall_options' => ['/quiet', '/norestart'],
+      } + $package_options + $windows_provider
     } else {
       $_package_options = $package_options
     }
 
     package { 'falcon':
       * => $_package_options,
+    }
+  }
+  $maintenance_keyword = $falcon::maintenance_token_value in ['host', 'bulk']
+  $maintenance_declared = $falcon::package_manage or ($falcon::config_manage and $facts['kernel'] == 'Linux')
+
+  if $maintenance_keyword and $maintenance_declared {
+    if $falcon::package_manage and $falcon::install_method == 'api' {
+      $maintenance_bearer_token = $info['bearer_token']
+    } else {
+      $maintenance_bearer_token = falcon::api_bearer_token($falcon::client_id, $falcon::client_secret, $falcon::falcon_cloud, $falcon::sensor_dl_proxy_host, $falcon::sensor_dl_proxy_port) # lint:ignore:140chars
+    }
+  } else {
+    $maintenance_bearer_token = undef
+  }
+
+  if $falcon::maintenance_token_value and $falcon::package_manage {
+    falcon_maintenance_token { 'falcon package':
+      token        => Sensitive($falcon::maintenance_token_value),
+      prior_to     => [Package['falcon']],
+      bearer_token => $maintenance_bearer_token,
+      falcon_cloud => $falcon::falcon_cloud,
+      proxy_host   => $falcon::sensor_dl_proxy_host,
+      proxy_port   => $falcon::sensor_dl_proxy_port,
     }
   }
 }
