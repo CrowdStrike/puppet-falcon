@@ -98,7 +98,7 @@ class falcon::install {
       * => $_package_options,
     }
   }
-  $maintenance_keyword = $falcon::maintenance_token_value in ['host', 'bulk']
+  $maintenance_keyword = $falcon::maintenance_token_value =~ Enum['host', 'bulk']
   $maintenance_declared = $falcon::package_manage or ($falcon::config_manage and $facts['kernel'] == 'Linux')
 
   if $maintenance_keyword and $maintenance_declared {
@@ -111,14 +111,21 @@ class falcon::install {
     $maintenance_bearer_token = undef
   }
 
-  if $falcon::maintenance_token_value and $falcon::package_manage {
-    falcon_maintenance_token { 'falcon package':
-      token        => Sensitive($falcon::maintenance_token_value),
-      prior_to     => [Package['falcon']],
-      bearer_token => $maintenance_bearer_token,
-      falcon_cloud => $falcon::falcon_cloud,
-      proxy_host   => $falcon::sensor_dl_proxy_host,
-      proxy_port   => $falcon::sensor_dl_proxy_port,
+  if $falcon::maintenance_token_value {
+    # Shared by the falcon_maintenance_token resources here and in falcon::config.
+    $maintenance_token_params = {
+      'token'        => Sensitive($falcon::maintenance_token_value),
+      'bearer_token' => $maintenance_bearer_token,
+      'falcon_cloud' => $falcon::falcon_cloud,
+      'proxy_host'   => $falcon::sensor_dl_proxy_host,
+      'proxy_port'   => $falcon::sensor_dl_proxy_port,
+    }
+
+    if $falcon::package_manage {
+      falcon_maintenance_token { 'falcon package':
+        prior_to => [Package['falcon']],
+        *        => $maintenance_token_params,
+      }
     }
   }
 }

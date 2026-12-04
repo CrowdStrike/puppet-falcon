@@ -13,7 +13,7 @@ Puppet::Type.type(:falcon_maintenance_token).provide(:linux) do
 
   # Warns at the end of the run if a token was applied and the sensor is still unarmed.
   # A sensor restarted during the run reads unarmed until it is back up, so wait for it to re-arm before warning.
-  def self.post_resource_eval(interval: 5, timeout: 60)
+  def self.post_resource_eval
     applied = token_applied
     self.token_applied = false
     return unless applied
@@ -23,6 +23,8 @@ Puppet::Type.type(:falcon_maintenance_token).provide(:linux) do
     status = FalconMaintenanceToken.protection_status
     return unless unarmed?(status)
 
+    interval = FalconMaintenanceToken::POLL_INTERVAL
+    timeout = FalconMaintenanceToken::POLL_TIMEOUT
     Puppet.debug("Falcon sensor is unarmed after applying the maintenance token; waiting up to #{timeout} seconds for it to re-arm")
     waited = 0
     while waited < timeout
@@ -42,14 +44,8 @@ Puppet::Type.type(:falcon_maintenance_token).provide(:linux) do
   end
   private_class_method :unarmed?
 
-  # Returns the plain-String token, revealing it from the Falcon API at most once per resource per run.
-  # - context - free text for the audit message.
-  def token(context)
-    @token ||= FalconMaintenanceToken.resolve(resource[:token], resource.api_opts, context)
-  end
-
   def unlock_needed?
-    refs = resource.prior_to_refs.join(', ')
+    refs = resource.prior_to_refs
 
     unless FalconMaintenanceToken.pending_change?(resource[:prior_to])
       Puppet.debug("#{resource}: no pending changes to #{refs}; maintenance token not needed")
@@ -81,7 +77,7 @@ Puppet::Type.type(:falcon_maintenance_token).provide(:linux) do
   end
 
   def unlock
-    FalconMaintenanceToken.apply_token(token(resource.prior_to_refs.join(', ')), FalconMaintenanceToken.mode_label(resource[:token]))
+    FalconMaintenanceToken.apply_token(resource.token(resource.prior_to_refs), FalconMaintenanceToken.mode_label(resource[:token]))
     self.class.token_applied = true
   end
 end

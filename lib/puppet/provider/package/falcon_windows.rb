@@ -8,7 +8,8 @@ Puppet::Type.type(:package).provide(:falcon_windows, parent: :windows, source: :
       in-place downgrades. The host gets a new AID.
     * When a `falcon_maintenance_token` resource lists this package in its `prior_to`, `MAINTENANCE_TOKEN=<token>` is
       added to the installer's options for every run against an installed sensor (upgrade, downgrade and uninstall). A
-      fresh install doesn't need a token, so none is revealed.
+      fresh install doesn't need a token, so none is revealed. Neither does a sensor without an AID, so `host` passes
+      none then. While the command carries the token, Puppet logs it as [redacted].
   DESC
 
   # Confines and declared features are not inherited from the parent provider.
@@ -30,18 +31,28 @@ Puppet::Type.type(:package).provide(:falcon_windows, parent: :windows, source: :
 
     desired = resource[:ensure]
     if downgrade?(current, desired)
-      check_source
+      # Fails on a bad source before the sensor is removed.
+      Puppet::Provider::Package::Windows::Package.installer_class(resource)
       debug("Downgrading from #{current} to #{desired}: uninstalling the sensor first")
       uninstall('downgrade')
       return super
     end
 
-    with_maintenance_token(:install_options, 'upgrade') { super }
+    with_maintenance_token('upgrade') { super }
   end
 
   # The package type calls this without an argument; install passes 'downgrade' for the audit message.
   def uninstall(operation = 'uninstall')
-    with_maintenance_token(:uninstall_options, operation) { super() }
+    with_maintenance_token(operation) { super() }
+  end
+
+  # The windows provider builds the installer and uninstaller commands from these.
+  def install_options
+    add_maintenance_token(super)
+  end
+
+  def uninstall_options
+    add_maintenance_token(super)
   end
 
   private
@@ -54,52 +65,45 @@ Puppet::Type.type(:package).provide(:falcon_windows, parent: :windows, source: :
     catalog.resources.find { |r| r.type == :falcon_maintenance_token && r.guards?(resource) }
   end
 
-  # Runs the block with MAINTENANCE_TOKEN=<token> added to the resource's install_options or uninstall_options, if a
-  # falcon_maintenance_token resource guards this package. Exit code 106 then means the sensor rejected the token.
-  def with_maintenance_token(option_name, operation)
+  # Runs the block with MAINTENANCE_TOKEN=<token> added to the installer options, if a falcon_maintenance_token
+  # resource guards this package. Exit code 106 then means the sensor rejected the token.
+  def with_maintenance_token(operation)
     token_resource = maintenance_token_resource
     return yield if token_resource.nil?
 
+    # host needs the AID to reveal the token. A sensor without one never registered, so no policy protects it.
+    if token_resource[:token] == 'host' && !FalconMaintenanceToken.aid_set?
+      debug("The sensor has no AID (not registered); running the #{operation} without a maintenance token")
+      return yield
+    end
+
     label = FalconMaintenanceToken.mode_label(token_resource[:token])
     debug("Passing the maintenance token (#{label}) to the installer for #{operation}")
-    token = token_resource.provider.token("#{resource} #{operation}")
-    token = token.unwrap if token.respond_to?(:unwrap)
+    @maintenance_token = token_resource.token("#{resource} #{operation}")
 
     begin
-      with_option(option_name, { 'MAINTENANCE_TOKEN' => token }) { yield }
+      yield
     rescue Puppet::Util::Windows::Error => e
       raise unless e.code == self.class::ERROR_MAINTENANCE_TOKEN_REJECTED
 
       raise Puppet::Error, FalconMaintenanceToken.rejected(label)
+    ensure
+      @maintenance_token = nil
     end
   end
 
-  # Adds option to the resource's install_options or uninstall_options for the duration of the block. The option is
-  # appended to the existing value rather than assigned with it, because assigning munges the value again, and that
-  # would quote options containing spaces a second time.
-  def with_option(param, option)
-    options = resource[param]
-    if options
-      options << option
-    else
-      resource[param] = [option]
-    end
-    yield
-  ensure
-    if options
-      options.delete_if { |o| o.equal?(option) }
-    elsif resource[param]
-      resource.delete(param)
-    end
+  # Appends MAINTENANCE_TOKEN=<token> to the joined options while with_maintenance_token runs.
+  def add_maintenance_token(options)
+    return options if @maintenance_token.nil?
+
+    Array(options) + ["MAINTENANCE_TOKEN=#{@maintenance_token}"]
   end
 
-  # Fails before the sensor is removed for a downgrade if the installer isn't there.
-  def check_source
-    source = resource[:source]
-    return if source.to_s.start_with?('http://', 'https://')
-    return if source && Puppet::FileSystem.exist?(source)
-
-    raise Puppet::Error, "The source does not exist: '#{source}'"
+  # The windows provider runs the installer and uninstaller through this. While the command carries the token,
+  # Puppet logs it as [redacted].
+  def execute(command, options = {})
+    options = options.merge(sensitive: true) unless @maintenance_token.nil?
+    super(command, options)
   end
 
   # True if every value is a plain dotted version such as 8.12.21607.0.

@@ -104,6 +104,12 @@ describe Puppet::Type.type(:falcon_maintenance_token) do
 
       expect { build(token: 'host', bearer_token: bearer, falcon_cloud: 'api.crowdstrike.com') }.not_to raise_error
     end
+
+    it 'rejects an empty Sensitive bearer_token for a keyword' do
+      bearer = Puppet::Pops::Types::PSensitiveType::Sensitive.new('')
+
+      expect { build(token: 'host', bearer_token: bearer, falcon_cloud: 'api.crowdstrike.com') }.to raise_error(Puppet::Error, %r{token 'host' requires bearer_token})
+    end
   end
 
   describe 'sensitive parameters' do
@@ -219,8 +225,20 @@ describe Puppet::Type.type(:falcon_maintenance_token) do
   end
 
   describe '#prior_to_refs' do
-    it 'returns reference strings' do
-      expect(build(prior_to: [file_a, 'Package[falcon]']).prior_to_refs).to eq(["File[#{file_a[:path]}]", 'Package[falcon]'])
+    it 'returns the references as one string' do
+      expect(build(prior_to: [file_a, 'Package[falcon]']).prior_to_refs).to eq("File[#{file_a[:path]}], Package[falcon]")
+    end
+  end
+
+  describe '#token' do
+    let(:resource) { build(token: 'host', bearer_token: 'BEARER', falcon_cloud: 'api.crowdstrike.com') }
+
+    it 'resolves the token once across several calls' do
+      expect(FalconMaintenanceToken).to receive(:resolve).once.with('host', resource.api_opts, 'ctx').and_return('REVEALED')
+
+      expect(resource.token('ctx')).to eq('REVEALED')
+      expect(resource.token('ctx')).to eq('REVEALED')
+      expect(resource.token('other')).to eq('REVEALED')
     end
   end
 

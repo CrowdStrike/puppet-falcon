@@ -31,7 +31,7 @@ Puppet::Type.newtype(:falcon_maintenance_token) do
     end
   end
 
-  newparam(:prior_to, array_matching: :all) do
+  newparam(:prior_to) do
     desc 'Resource references that must not change while the sensor is armed. The token is applied before them when any has a pending change.'
 
     munge do |values|
@@ -88,7 +88,7 @@ Puppet::Type.newtype(:falcon_maintenance_token) do
     end
 
     def change_to_s(_currentvalue, _newvalue)
-      "applied maintenance token before changes to #{resource.prior_to_refs.join(', ')}"
+      "applied maintenance token before changes to #{resource.prior_to_refs}"
     end
 
     def is_to_s(_currentvalue) # rubocop:disable Naming/PredicateName
@@ -119,7 +119,7 @@ Puppet::Type.newtype(:falcon_maintenance_token) do
   def pre_run_check
     prior_to = parameter(:prior_to)
     prior_to.value = prior_to.value.map do |ref|
-      target = ref.is_a?(Puppet::Type) ? ref : catalog.resource(ref.to_s)
+      target = prior_to_resource(ref, catalog)
       raise Puppet::Error, "prior_to #{ref} is not in the catalog" unless target
 
       tag(*target.tags)
@@ -132,8 +132,8 @@ Puppet::Type.newtype(:falcon_maintenance_token) do
     rel_catalog ||= catalog
     reqs = super
 
-    Array(self[:prior_to]).each do |ref|
-      target = ref.is_a?(Puppet::Type) ? ref : rel_catalog.resource(ref.to_s)
+    self[:prior_to].each do |ref|
+      target = prior_to_resource(ref, rel_catalog)
       reqs << Puppet::Relationship.new(self, target) if target
     end
 
@@ -142,12 +142,18 @@ Puppet::Type.newtype(:falcon_maintenance_token) do
 
   # True if other is one of the prior_to resources, for example Package[falcon].
   def guards?(other)
-    Array(self[:prior_to]).any? { |ref| ref.to_s == other.to_s }
+    self[:prior_to].any? { |ref| ref.to_s == other.to_s }
   end
 
-  # The prior_to entries as reference strings, for example ['Package[falcon]'].
+  # The prior_to entries as a comma-separated reference string, for example 'Package[falcon], Falconctl[falcon]'.
   def prior_to_refs
-    Array(self[:prior_to]).map(&:to_s)
+    self[:prior_to].map(&:to_s).join(', ')
+  end
+
+  # Returns the plain-String token, revealing it from the Falcon API at most once per resource per run.
+  # - context - free text for the audit message.
+  def token(context)
+    @resolved_token ||= FalconMaintenanceToken.resolve(self[:token], api_opts, context)
   end
 
   # Options for FalconMaintenanceToken.resolve.
@@ -162,14 +168,14 @@ Puppet::Type.newtype(:falcon_maintenance_token) do
 
   private
 
-  def set_sensitive_parameters(sensitive_parameters)
-    # Parameters can't be redacted automatically, so mark them here. https://tickets.puppetlabs.com/browse/PUP-10950
-    [:token, :bearer_token].each do |name|
-      next unless sensitive_parameters.include?(name)
+  # The resource in rel_catalog for a prior_to entry, or nil if it isn't there.
+  def prior_to_resource(ref, rel_catalog)
+    ref.is_a?(Puppet::Type) ? ref : rel_catalog.resource(ref.to_s)
+  end
 
-      sensitive_parameters.delete(name)
-      parameter(name).sensitive = true
-    end
-    super(sensitive_parameters)
+  # token and bearer_token are marked sensitive by `sensitive true`. Drop them from the list Puppet warns about,
+  # because Puppet can't redact parameters automatically. https://tickets.puppetlabs.com/browse/PUP-10950
+  def set_sensitive_parameters(sensitive_parameters)
+    super(sensitive_parameters - [:token, :bearer_token])
   end
 end

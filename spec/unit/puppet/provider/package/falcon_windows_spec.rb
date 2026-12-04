@@ -33,6 +33,9 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
   let(:uninstall_string) { '"C:\ProgramData\Package Cache\{1a2b3c4d-0000-4000-8000-000000000000}\WindowsSensor.exe" /uninstall' }
   let(:uninstall_command) { "#{uninstall_string} /quiet" }
   let(:uninstall_options) { { failonfail: false, combine: true, suppress_window: true } }
+  # While the command carries the token, Puppet logs it as [redacted].
+  let(:token_install_options) { install_options.merge(sensitive: true) }
+  let(:token_uninstall_options) { uninstall_options.merge(sensitive: true) }
 
   # The provider as prefetch leaves it when the sensor is installed.
   let(:installed_package) { Puppet::Provider::Package::Windows::ExePackage.new('CrowdStrike Windows Sensor', installed_version, uninstall_string) }
@@ -44,8 +47,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
   end
 
   let(:catalog) { Puppet::Resource::Catalog.new }
-  let(:token_provider) { instance_double('Puppet::Type::Falcon_maintenance_token::ProviderWindows', token: token) }
-  let(:token_resource) { instance_double('Puppet::Type::Falcon_maintenance_token', type: :falcon_maintenance_token, provider: token_provider) }
+  let(:token_resource) { instance_double('Puppet::Type::Falcon_maintenance_token', type: :falcon_maintenance_token, token: token) }
   let(:other_token_resource) { instance_double('Puppet::Type::Falcon_maintenance_token', type: :falcon_maintenance_token) }
 
   def output(status)
@@ -79,6 +81,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
     allow(token_resource).to receive(:guards?) { |other| other.to_s == 'Package[falcon]' }
     allow(other_token_resource).to receive(:guards?).and_return(false)
 
+    allow(FalconMaintenanceToken).to receive(:aid_set?).and_return(true)
     allow(FalconMaintenanceToken).to receive(:mode_label).with(token_value).and_return('host')
     allow(FalconMaintenanceToken).to receive(:rejected).with('host').and_return(rejected_message)
 
@@ -108,8 +111,8 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
       expect(described_class.source).to eq(:windows)
     end
 
-    it 'overrides only install and uninstall' do
-      expect(described_class.public_instance_methods(false)).to contain_exactly(:install, :uninstall)
+    it 'overrides only install, uninstall and their options' do
+      expect(described_class.public_instance_methods(false)).to contain_exactly(:install, :uninstall, :install_options, :uninstall_options)
       expect(described_class.singleton_methods(false)).not_to include(:post_resource_eval)
     end
 
@@ -134,7 +137,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
 
     it 'installs with the windows provider command and options' do
       expect(Puppet::Util::Execution).to receive(:execute).with(install_command, install_options).and_return(output(0))
-      expect(token_provider).not_to receive(:token)
+      expect(token_resource).not_to receive(:token)
 
       provider.install
     end
@@ -159,7 +162,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
       it 'uninstalls, then installs' do
         expect(Puppet::Util::Execution).to receive(:execute).with(uninstall_command, uninstall_options).ordered.and_return(output(0))
         expect(Puppet::Util::Execution).to receive(:execute).with(install_command, install_options).ordered.and_return(output(0))
-        expect(token_provider).not_to receive(:token)
+        expect(token_resource).not_to receive(:token)
 
         provider.install
       end
@@ -182,7 +185,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
       [nil, :absent, :purged].each do |current|
         it "does not reveal or pass the token when the current ensure is #{current.inspect}" do
           allow(provider).to receive(:properties).and_return(ensure: current)
-          expect(token_provider).not_to receive(:token)
+          expect(token_resource).not_to receive(:token)
           expect(FalconMaintenanceToken).not_to receive(:mode_label)
           expect(Puppet::Util::Execution).to receive(:execute).with(install_command, install_options).and_return(output(0))
 
@@ -192,7 +195,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
 
       it 'does not reveal the token when the registry has no sensor' do
         expect(Puppet::Provider::Package::Windows::Package).to receive(:find).and_return(nil)
-        expect(token_provider).not_to receive(:token)
+        expect(token_resource).not_to receive(:token)
         expect(Puppet::Util::Execution).to receive(:execute).with(install_command, install_options).and_return(output(0))
 
         provider.install
@@ -201,15 +204,37 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
 
     context 'on an upgrade' do
       it 'adds the token to the installer options' do
-        expect(token_provider).to receive(:token).with('Package[falcon] upgrade').once.and_return(token)
+        expect(token_resource).to receive(:token).with('Package[falcon] upgrade').once.and_return(token)
         expect(Puppet::Util::Execution).to receive(:execute)
-          .with("#{install_command} MAINTENANCE_TOKEN=#{token}", install_options)
+          .with("#{install_command} MAINTENANCE_TOKEN=#{token}", token_install_options)
           .once.and_return(output(0))
 
         provider.install
       end
 
-      it 'restores install_options afterwards' do
+      it 'passes no token and reveals nothing when the sensor has no AID' do
+        allow(FalconMaintenanceToken).to receive(:aid_set?).and_return(false)
+        expect(token_resource).not_to receive(:token)
+        expect(Puppet::Util::Execution).to receive(:execute).with(install_command, install_options).once.and_return(output(0))
+
+        provider.install
+      end
+
+      context 'with bulk' do
+        let(:token_value) { 'bulk' }
+
+        it 'passes the token without checking the AID' do
+          expect(FalconMaintenanceToken).not_to receive(:aid_set?)
+          expect(token_resource).to receive(:token).with('Package[falcon] upgrade').once.and_return(token)
+          expect(Puppet::Util::Execution).to receive(:execute)
+            .with("#{install_command} MAINTENANCE_TOKEN=#{token}", token_install_options)
+            .once.and_return(output(0))
+
+          provider.install
+        end
+      end
+
+      it 'leaves install_options unchanged' do
         allow(Puppet::Util::Execution).to receive(:execute).and_return(output(0))
         before = resource[:install_options].dup
 
@@ -218,7 +243,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
         expect(resource[:install_options]).to eq(before)
       end
 
-      it 'restores install_options after a failure' do
+      it 'leaves install_options unchanged after a failure' do
         allow(Puppet::Util::Execution).to receive(:execute).and_return(output(1603))
         before = resource[:install_options].dup
 
@@ -230,18 +255,11 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
         let(:installed_version) { :installed }
 
         it 'passes the token' do
-          expect(token_provider).to receive(:token).with('Package[falcon] upgrade').and_return(token)
-          expect(Puppet::Util::Execution).to receive(:execute).with("#{install_command} MAINTENANCE_TOKEN=#{token}", install_options).and_return(output(0))
+          expect(token_resource).to receive(:token).with('Package[falcon] upgrade').and_return(token)
+          expect(Puppet::Util::Execution).to receive(:execute).with("#{install_command} MAINTENANCE_TOKEN=#{token}", token_install_options).and_return(output(0))
 
           provider.install
         end
-      end
-
-      it 'unwraps a Sensitive token' do
-        allow(token_provider).to receive(:token).and_return(Puppet::Pops::Types::PSensitiveType::Sensitive.new(token))
-        expect(Puppet::Util::Execution).to receive(:execute).with("#{install_command} MAINTENANCE_TOKEN=#{token}", install_options).and_return(output(0))
-
-        provider.install
       end
 
       context 'with spaces in the source and options' do
@@ -250,7 +268,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
 
         it 'quotes them once' do
           expect(Puppet::Util::Execution).to receive(:execute)
-            .with(%q("C:\Falcon Installers\WindowsSensor.exe" /install GROUPING_TAGS="a b" "LOG=\"C:\a b.log\"" ) + "MAINTENANCE_TOKEN=#{token}", install_options)
+            .with(%q("C:\Falcon Installers\WindowsSensor.exe" /install GROUPING_TAGS="a b" "LOG=\"C:\a b.log\"" ) + "MAINTENANCE_TOKEN=#{token}", token_install_options)
             .and_return(output(0))
 
           provider.install
@@ -263,8 +281,8 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
           Puppet::Type.type(:package).new(title: 'falcon', name: 'CrowdStrike Windows Sensor', provider: :falcon_windows, ensure: ensure_value, source: source)
         end
 
-        it 'passes only the token and removes it afterwards' do
-          expect(Puppet::Util::Execution).to receive(:execute).with("#{source} MAINTENANCE_TOKEN=#{token}", install_options).and_return(output(0))
+        it 'passes only the token and leaves install_options unset' do
+          expect(Puppet::Util::Execution).to receive(:execute).with("#{source} MAINTENANCE_TOKEN=#{token}", token_install_options).and_return(output(0))
 
           provider.install
 
@@ -278,9 +296,9 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
       let(:installed_version) { '8.11.21510.0' }
 
       it 'uninstalls with the token, then installs without it' do
-        expect(token_provider).to receive(:token).with('Package[falcon] downgrade').once.and_return(token)
+        expect(token_resource).to receive(:token).with('Package[falcon] downgrade').once.and_return(token)
         expect(Puppet::Util::Execution).to receive(:execute)
-          .with("#{uninstall_command} MAINTENANCE_TOKEN=#{token}", uninstall_options)
+          .with("#{uninstall_command} MAINTENANCE_TOKEN=#{token}", token_uninstall_options)
           .ordered.and_return(output(0))
         expect(Puppet::Util::Execution).to receive(:execute)
           .with(install_command, install_options)
@@ -297,7 +315,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
 
           it 'compares the versions numerically' do
             expect(Puppet::Util::Execution).to receive(:execute)
-              .with("#{uninstall_command} MAINTENANCE_TOKEN=#{token}", uninstall_options)
+              .with("#{uninstall_command} MAINTENANCE_TOKEN=#{token}", token_uninstall_options)
               .ordered.and_return(output(0))
             expect(Puppet::Util::Execution).to receive(:execute).with(install_command, install_options).ordered.and_return(output(0))
 
@@ -314,7 +332,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
 
       it 'fails on a missing source before uninstalling or revealing the token' do
         allow(Puppet::FileSystem).to receive(:exist?).with(source).and_return(false)
-        expect(token_provider).not_to receive(:token)
+        expect(token_resource).not_to receive(:token)
         expect(Puppet::Util::Execution).not_to receive(:execute)
 
         expect { provider.install }.to raise_error(Puppet::Error, "The source does not exist: '#{source}'")
@@ -337,7 +355,7 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
         let(:ensure_value) { '8.10.0-20000' }
 
         it 'installs in place with the token' do
-          expect(Puppet::Util::Execution).to receive(:execute).with("#{install_command} MAINTENANCE_TOKEN=#{token}", install_options).once.and_return(output(0))
+          expect(Puppet::Util::Execution).to receive(:execute).with("#{install_command} MAINTENANCE_TOKEN=#{token}", token_install_options).once.and_return(output(0))
 
           provider.install
         end
@@ -348,13 +366,21 @@ describe Puppet::Type.type(:package).provider(:falcon_windows) do
       before(:each) { resource[:ensure] = :absent }
 
       it 'adds the token to the uninstaller options' do
-        expect(token_provider).to receive(:token).with('Package[falcon] uninstall').once.and_return(token)
+        expect(token_resource).to receive(:token).with('Package[falcon] uninstall').once.and_return(token)
         expect(Puppet::Util::Execution).to receive(:execute)
-          .with("#{uninstall_command} MAINTENANCE_TOKEN=#{token}", uninstall_options)
+          .with("#{uninstall_command} MAINTENANCE_TOKEN=#{token}", token_uninstall_options)
           .once.and_return(output(0))
 
         provider.uninstall
         expect(resource[:uninstall_options]).to eq(['/quiet'])
+      end
+
+      it 'uninstalls without the token when the sensor has no AID' do
+        allow(FalconMaintenanceToken).to receive(:aid_set?).and_return(false)
+        expect(token_resource).not_to receive(:token)
+        expect(Puppet::Util::Execution).to receive(:execute).with(uninstall_command, uninstall_options).once.and_return(output(0))
+
+        provider.uninstall
       end
 
       it 'raises the rejected message on exit 106' do

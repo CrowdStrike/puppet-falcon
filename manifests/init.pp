@@ -193,13 +193,15 @@ class falcon (
   Optional[String] $service_ensure               = $falcon::params::service_ensure,
 
 ) inherits falcon::params {
+  # Before Puppet 7.9, unwrap accepts only Sensitive values.
   $maintenance_token_value = $maintenance_token ? {
     Sensitive => $maintenance_token.unwrap,
     default   => $maintenance_token,
   }
 
   if $maintenance_token_value {
-    if $maintenance_token_value in ['host', 'bulk'] and !($client_id and $client_secret) {
+    # Enum matches case-sensitively, like the falcon_maintenance_token type; `in` would also match 'Host'.
+    if $maintenance_token_value =~ Enum['host', 'bulk'] and !($client_id and $client_secret) {
       fail("maintenance_token 'host' and 'bulk' require client_id and client_secret")
     }
 

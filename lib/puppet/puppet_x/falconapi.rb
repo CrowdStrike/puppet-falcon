@@ -141,8 +141,7 @@ class FalconApi
     case resp
     when Net::HTTPSuccess then
       uninstall_token = begin
-                          resource = (JSON.parse(resp.read_body)['resources'] || [])[0]
-                          resource['uninstall_token'] if resource.is_a?(Hash)
+                          JSON.parse(resp.read_body).dig('resources', 0, 'uninstall_token')
                         rescue JSON::ParserError, NoMethodError, TypeError
                           nil
                         end

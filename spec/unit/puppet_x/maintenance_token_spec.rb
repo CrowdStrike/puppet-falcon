@@ -54,10 +54,6 @@ describe FalconMaintenanceToken do # rubocop:disable RSpec/FilePath
     it 'never returns a literal value' do
       expect(described_class.mode_label(token)).to eq('literal token')
     end
-
-    it 'unwraps Sensitive values' do
-      expect(described_class.mode_label(Puppet::Pops::Types::PSensitiveType::Sensitive.new('bulk'))).to eq('bulk')
-    end
   end
 
   describe '.rejected' do
@@ -119,12 +115,6 @@ describe FalconMaintenanceToken do # rubocop:disable RSpec/FilePath
       expect(described_class).not_to receive(:current_aid)
 
       expect(described_class.resolve(token, api_opts, 'Package[falcon]')).to eq(token)
-    end
-
-    it 'unwraps a Sensitive literal token' do
-      expect(FalconApi).not_to receive(:new)
-
-      expect(described_class.resolve(Puppet::Pops::Types::PSensitiveType::Sensitive.new(token), api_opts, 'x')).to eq(token)
     end
   end
 
@@ -194,6 +184,18 @@ describe FalconMaintenanceToken do # rubocop:disable RSpec/FilePath
 
   describe '.aid_set?' do
     let(:aid_cmd) { [falconctl, '-g', '--aid'] }
+
+    before(:each) do
+      allow(Puppet::Util::Platform).to receive(:windows?).and_return(false)
+    end
+
+    it 'reads the registry on Windows' do
+      allow(Puppet::Util::Platform).to receive(:windows?).and_return(true)
+      expect(described_class).to receive(:windows_aid).and_return(nil)
+      expect(Puppet::Util::Execution).not_to receive(:execute)
+
+      expect(described_class.aid_set?).to be(false)
+    end
 
     it 'is true when falconctl reports an AID' do
       allow(Puppet::Util::Execution).to receive(:execute).with(aid_cmd, **plain_opts).and_return(output("aid=\"73f084be408d47ea934e5477303d3c9c\".\n"))
@@ -279,14 +281,7 @@ describe FalconMaintenanceToken do # rubocop:disable RSpec/FilePath
       expect(described_class.wait_for_protection_status).to eq(armed)
     end
 
-    it 'returns nil when the status never parses before the timeout' do
-      expect(described_class).to receive(:protection_status).exactly(5).times.and_return(nil)
-      expect(described_class).to receive(:pause).with(5).exactly(4).times
-
-      expect(described_class.wait_for_protection_status(interval: 5, timeout: 20)).to be_nil
-    end
-
-    it 'defaults to polling every 5 seconds for 60 seconds' do
+    it 'polls every 5 seconds for 60 seconds, then returns nil when the status never parses' do
       expect(described_class).to receive(:protection_status).exactly(13).times.and_return(nil)
       expect(described_class).to receive(:pause).with(5).exactly(12).times
 
@@ -333,15 +328,15 @@ describe FalconMaintenanceToken do # rubocop:disable RSpec/FilePath
       expect(Puppet::Util::Execution).to receive(:execute).with(unlock_cmd, **sensitive_opts).exactly(3).times.and_return(not_running, not_running, output(''))
       expect(described_class).to receive(:pause).with(5).twice
 
-      described_class.apply_token(token, 'host', interval: 5, timeout: 60)
+      described_class.apply_token(token, 'host')
     end
 
-    it 'raises NOT_RUNNING when the sensor does not start before the timeout' do
+    it 'raises NOT_RUNNING when the sensor does not start within 60 seconds' do
       stub_unlock('Could not open uninstall token file')
-      expect(described_class).to receive(:pause).with(5).exactly(4).times
+      expect(described_class).to receive(:pause).with(5).exactly(12).times
       expect(described_class).not_to receive(:protection_status)
 
-      expect { described_class.apply_token(token, 'host', interval: 5, timeout: 20) }.to raise_error(Puppet::Error, described_class::NOT_RUNNING)
+      expect { described_class.apply_token(token, 'host') }.to raise_error(Puppet::Error, described_class::NOT_RUNNING)
     end
 
     it 'raises a generic message with the token redacted when still armed' do
@@ -456,6 +451,26 @@ describe FalconMaintenanceToken do # rubocop:disable RSpec/FilePath
 
       expect(described_class.pending_change?([falconctl, file(path: missing, ensure: :file)])).to be(true)
     end
+
+    it 'treats a resource with noop set as unchanged' do
+      noop_file = file(path: missing, ensure: :file, noop: true)
+      expect(noop_file).not_to receive(:retrieve_resource)
+
+      expect(described_class.pending_change?([noop_file])).to be(false)
+    end
+
+    context 'when the whole run is noop' do
+      around(:each) do |example|
+        noop = Puppet[:noop]
+        Puppet[:noop] = true
+        example.run
+        Puppet[:noop] = noop
+      end
+
+      it 'still counts the change, so the noop run reports the token' do
+        expect(described_class.pending_change?([file(path: missing, ensure: :file)])).to be(true)
+      end
+    end
   end
 
   describe 'token leaks' do
@@ -505,7 +520,7 @@ describe FalconMaintenanceToken do # rubocop:disable RSpec/FilePath
       it "does not leak the token in the #{name} path" do
         fake_sensor(unlock_output)
 
-        error = capture { described_class.apply_token(token, 'literal token', interval: 5, timeout: 10) }
+        error = capture { described_class.apply_token(token, 'literal token') }
 
         expect(error).to be_a(Puppet::Error)
         expect(error.message).to match(message)

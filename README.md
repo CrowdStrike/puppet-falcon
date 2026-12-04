@@ -275,9 +275,9 @@ falcon::maintenance_token: ENC[PKCS7,...]
 
 `host` and `bulk` require `client_id` and `client_secret` with the `Sensor update policies: Write` scope, even when `install_method` is `local`. Every reveal is audit-logged in Falcon.
 
-On Linux the token is applied with `falconctl` only when the package or `falconctl` settings are about to change and protection is armed (or its status can't be read for 60 seconds). A run with nothing to change applies no token and reveals nothing. On Windows the `falcon_windows` package provider passes the token to the installer as `MAINTENANCE_TOKEN` on every upgrade, downgrade and uninstall; another package provider in `package_options` fails the run.
+On Linux the token is applied with `falconctl` only when the package or `falconctl` settings are about to change and protection is armed (or its status can't be read for 60 seconds). A run with nothing to change applies no token and reveals nothing; a resource with `noop` set counts as unchanged. On Windows the `falcon_windows` package provider passes the token to the installer as `MAINTENANCE_TOKEN` on every upgrade, downgrade and uninstall, except that `host` passes none when the sensor has no AID (it never registered, so no policy protects it); another package provider in `package_options` fails the run.
 
-With `install_method => local`, or with `package_manage => false`, `host` and `bulk` make one extra OAuth call per compile to get a bearer token. With `api` and `package_manage` enabled, the download's bearer token is reused.
+With `install_method => local`, or with `package_manage => false` and `config_manage` on Linux, `host` and `bulk` make one extra OAuth call per compile to get a bearer token. With `api` and `package_manage` enabled, the download's bearer token is reused.
 
 On Linux, if the package or `falconctl` change fails after the token was applied, the sensor stays unarmed until its next restart. The run warns when a token was applied and the sensor is still unarmed 60 seconds after the last change, for example with `service_manage => false`.
 
@@ -306,7 +306,7 @@ falcon_maintenance_token { 'falcon tags':
 }
 ```
 
-`falconctl` accepts the token only on its command line. On Linux the token is visible in the process list (`/proc/<pid>/cmdline`) for the second or so `falconctl` runs, and for up to 60 seconds of retries right after a sensor upgrade. Any local user can read it unless `/proc` is mounted with `hidepid=1` or `hidepid=2`. On Windows the installer's command line is visible to administrators only, and Puppet's `--debug` output shows the installer command, token included. Process auditing that records command lines (auditd `execve` rules, Windows event 4688 with command-line logging, Sysmon, EDR telemetry) keeps a copy of the token wherever those logs go. Prefer `host` over `bulk` or a literal bulk token: a host token only unlocks that one host, while the bulk token works on every host in bulk maintenance mode.
+`falconctl` accepts the token only on its command line. On Linux the token is visible in the process list (`/proc/<pid>/cmdline`) for the second or so `falconctl` runs, and for up to 60 seconds of retries right after a sensor upgrade. Any local user can read it unless `/proc` is mounted with `hidepid=1` or `hidepid=2`. On Windows the installer's command line is visible to administrators only; Puppet's `--debug` output shows it as `[redacted]`. Process auditing that records command lines (auditd `execve` rules, Windows event 4688 with command-line logging, Sysmon, EDR telemetry) keeps a copy of the token wherever those logs go. Prefer `host` over `bulk` or a literal bulk token: a host token only unlocks that one host, while the bulk token works on every host in bulk maintenance mode.
 
 Policy changes, such as enabling bulk maintenance mode, can take 30 minutes or more to reach the sensor. A token rejected by the sensor fails the run until the policy and token agree.
 

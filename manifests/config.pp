@@ -17,12 +17,8 @@ class falcon::config {
 
     if $falcon::maintenance_token_value {
       falcon_maintenance_token { 'falcon config':
-        token        => Sensitive($falcon::maintenance_token_value),
-        prior_to     => [Falconctl['falcon']],
-        bearer_token => $falcon::install::maintenance_bearer_token,
-        falcon_cloud => $falcon::falcon_cloud,
-        proxy_host   => $falcon::sensor_dl_proxy_host,
-        proxy_port   => $falcon::sensor_dl_proxy_port,
+        prior_to => [Falconctl['falcon']],
+        *        => $falcon::install::maintenance_token_params,
       }
     }
   }

@@ -125,16 +125,6 @@ describe Puppet::Type.type(:falcon_maintenance_token).provider(:linux) do
     end
   end
 
-  describe '#token' do
-    it 'resolves the token once across several calls' do
-      expect(FalconMaintenanceToken).to receive(:resolve).once.with('host', resource.api_opts, 'ctx').and_return('REVEALED')
-
-      expect(provider.token('ctx')).to eq('REVEALED')
-      expect(provider.token('ctx')).to eq('REVEALED')
-      expect(provider.token('other')).to eq('REVEALED')
-    end
-  end
-
   describe '#unlock' do
     let(:refs) { "File[#{target[:path]}], Package[falcon]" }
 

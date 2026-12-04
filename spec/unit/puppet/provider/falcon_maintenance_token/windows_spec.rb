@@ -44,12 +44,4 @@ describe Puppet::Type.type(:falcon_maintenance_token).provider(:windows) do
 
     provider.unlock
   end
-
-  it 'resolves the token once across several calls' do
-    expect(FalconMaintenanceToken).to receive(:resolve).once.with('host', resource.api_opts, 'install').and_return('REVEALED')
-
-    expect(provider.token('install')).to eq('REVEALED')
-    expect(provider.token('install')).to eq('REVEALED')
-    expect(provider.token('uninstall')).to eq('REVEALED')
-  end
 end
