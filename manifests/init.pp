@@ -131,6 +131,22 @@
 # @param sensor_dl_proxy_port
 #  The proxy port to use when downloading the falcon sensor. Defaults to `undef`.
 #
+# @param maintenance_token
+#  The maintenance (uninstall/tamper protection) token used so puppet can change the sensor when protection is enabled. Defaults to `undef`.
+#
+#  Valid values:
+#    - `host`: reveal this host's own token from the Falcon API, using its AID.
+#    - `bulk`: reveal the bulk maintenance token.
+#    - any other string: used as the literal token. A `Sensitive` value is accepted.
+#
+#  `host` and `bulk` require `client_id` and `client_secret` with the `Sensor update policies: Write` scope. Every reveal is
+#  audit-logged in Falcon.
+#
+#  On Linux the token is applied with `falconctl` only when the package or `falconctl` settings are about to change and
+#  protection is armed. On Windows the token is passed to the installer as `MAINTENANCE_TOKEN`.
+#
+#  macOS is not supported.
+#
 # @param tags
 #  List of tags to apply to the sensor. Defaults to `undef`.
 #
@@ -168,6 +184,7 @@ class falcon (
   Hash[String, Any] $package_options             = $falcon::params::package_options,
   Optional[String] $sensor_dl_proxy_host         = $falcon::params::sensor_dl_proxy_host,
   Optional[Numeric] $sensor_dl_proxy_port        = $falcon::params::sensor_dl_proxy_port,
+  Optional[Variant[Sensitive[String[1]], String[1]]] $maintenance_token = $falcon::params::maintenance_token,
 
   # falcon::service
   Optional[Boolean] $service_manage              = $falcon::params::service_manage,
@@ -176,6 +193,23 @@ class falcon (
   Optional[String] $service_ensure               = $falcon::params::service_ensure,
 
 ) inherits falcon::params {
+  # Before Puppet 7.9, unwrap accepts only Sensitive values.
+  $maintenance_token_value = $maintenance_token ? {
+    Sensitive => $maintenance_token.unwrap,
+    default   => $maintenance_token,
+  }
+
+  if $maintenance_token_value {
+    # Enum matches case-sensitively, like the falcon_maintenance_token type; `in` would also match 'Host'.
+    if $maintenance_token_value =~ Enum['host', 'bulk'] and !($client_id and $client_secret) {
+      fail("maintenance_token 'host' and 'bulk' require client_id and client_secret")
+    }
+
+    if $facts['kernel'] == 'Darwin' {
+      fail('maintenance_token is supported on Linux and Windows only')
+    }
+  }
+
   contain falcon::install
   contain falcon::config
   contain falcon::service

@@ -71,10 +71,13 @@ Puppet::Functions.create_function(:'falcon::sensor_download_info') do
 
     file_path = File.join(options['sensor_tmp_dir'], installer['name'])
 
-    # CrowdStrike API returns versions like 6.25.1302, but on linux once we install the package version is
-    # 6.25.0-1302 so the below regex is used to make this change.
-    # TODO: Check if macos and windows package version needs the same fix
-    version = version.gsub(%r{\.(\d+)\.(\d+)}, '.\1.0-\2')
+    # CrowdStrike API returns versions like 6.25.1302. The version is rewritten to the one the installed sensor reports:
+    # the installer registers 6.25.1302.0 on Windows, and the package version is 6.25.0-1302 on linux.
+    version = if platform_name == 'Windows'
+                "#{version}.0"
+              else
+                version.gsub(%r{\.(\d+)\.(\d+)}, '.\1.0-\2')
+              end
     version += ".el#{os_version}" if os_name.casecmp('*RHEL*').zero?
     version += ".amzn#{os_version}" if os_name.casecmp('Amazon Linux').zero?
 

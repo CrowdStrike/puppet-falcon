@@ -19,10 +19,15 @@
 
 ### Resource types
 
+* [`falcon_maintenance_token`](#falcon_maintenance_token): Applies a Falcon maintenance token before changes to the resources in prior_to.
 * [`falconctl`](#falconctl): Configure the Falcon Sensor
 * [`sensor_download`](#sensor_download): Download the Falcon Sensor
 
 ### Functions
+
+#### Public Functions
+
+* [`falcon::api_bearer_token`](#falcon--api_bearer_token): Get a Falcon API bearer token
 
 #### Private Functions
 
@@ -78,6 +83,7 @@ The following parameters are available in the `falcon` class:
 * [`proxy_enabled`](#-falcon--proxy_enabled)
 * [`sensor_dl_proxy_host`](#-falcon--sensor_dl_proxy_host)
 * [`sensor_dl_proxy_port`](#-falcon--sensor_dl_proxy_port)
+* [`maintenance_token`](#-falcon--maintenance_token)
 * [`tags`](#-falcon--tags)
 * [`tag_membership`](#-falcon--tag_membership)
 
@@ -328,6 +334,27 @@ The proxy port to use when downloading the falcon sensor. Defaults to `undef`.
 
 Default value: `$falcon::params::sensor_dl_proxy_port`
 
+##### <a name="-falcon--maintenance_token"></a>`maintenance_token`
+
+Data type: `Optional[Variant[Sensitive[String[1]], String[1]]]`
+
+The maintenance (uninstall/tamper protection) token used so puppet can change the sensor when protection is enabled. Defaults to `undef`.
+
+Valid values:
+  - `host`: reveal this host's own token from the Falcon API, using its AID.
+  - `bulk`: reveal the bulk maintenance token.
+  - any other string: used as the literal token. A `Sensitive` value is accepted.
+
+`host` and `bulk` require `client_id` and `client_secret` with the `Sensor update policies: Write` scope. Every reveal is
+audit-logged in Falcon.
+
+On Linux the token is applied with `falconctl` only when the package or `falconctl` settings are about to change and
+protection is armed. On Windows the token is passed to the installer as `MAINTENANCE_TOKEN`.
+
+macOS is not supported.
+
+Default value: `$falcon::params::maintenance_token`
+
 ##### <a name="-falcon--tags"></a>`tags`
 
 Data type: `Optional[Array[String]]`
@@ -347,6 +374,77 @@ ensure the sensor has the tags specified in `tags` but will not remove any exist
 Default value: `$falcon::params::tag_membership`
 
 ## Resource types
+
+### <a name="falcon_maintenance_token"></a>`falcon_maintenance_token`
+
+On Linux the token is applied with falconctl only when one of the prior_to resources has a pending change
+and the sensor's maintenance protection is armed. A valid token leaves the sensor unarmed until its next restart.
+
+On Windows this resource only supplies the token to the falcon_windows package provider.
+
+The token is only revealed from the Falcon API when it is actually needed, never during a noop run.
+
+#### Properties
+
+The following properties are available in the `falcon_maintenance_token` type.
+
+##### `unlocked`
+
+Valid values: `true`
+
+Internal: whether the sensor is unlocked for the pending prior_to changes. Do not set it.
+
+Default value: `true`
+
+#### Parameters
+
+The following parameters are available in the `falcon_maintenance_token` type.
+
+* [`bearer_token`](#-falcon_maintenance_token--bearer_token)
+* [`falcon_cloud`](#-falcon_maintenance_token--falcon_cloud)
+* [`name`](#-falcon_maintenance_token--name)
+* [`prior_to`](#-falcon_maintenance_token--prior_to)
+* [`provider`](#-falcon_maintenance_token--provider)
+* [`proxy_host`](#-falcon_maintenance_token--proxy_host)
+* [`proxy_port`](#-falcon_maintenance_token--proxy_port)
+* [`token`](#-falcon_maintenance_token--token)
+
+##### <a name="-falcon_maintenance_token--bearer_token"></a>`bearer_token`
+
+The Falcon API bearer token. Required when token is 'host' or 'bulk'.
+
+##### <a name="-falcon_maintenance_token--falcon_cloud"></a>`falcon_cloud`
+
+The Falcon API cloud host, for example api.crowdstrike.com. Required when token is 'host' or 'bulk'.
+
+##### <a name="-falcon_maintenance_token--name"></a>`name`
+
+namevar
+
+The name of the resource.
+
+##### <a name="-falcon_maintenance_token--prior_to"></a>`prior_to`
+
+Resource references that must not change while the sensor is armed. The token is applied before them when any has a
+pending change.
+
+##### <a name="-falcon_maintenance_token--provider"></a>`provider`
+
+The specific backend to use for this `falcon_maintenance_token` resource. You will seldom need to specify this ---
+Puppet will usually discover the appropriate provider for your platform.
+
+##### <a name="-falcon_maintenance_token--proxy_host"></a>`proxy_host`
+
+The proxy host to use for the Falcon API.
+
+##### <a name="-falcon_maintenance_token--proxy_port"></a>`proxy_port`
+
+The proxy port to use for the Falcon API.
+
+##### <a name="-falcon_maintenance_token--token"></a>`token`
+
+The maintenance token, or 'host' to reveal the host's token or 'bulk' to reveal the bulk maintenance token from the
+Falcon API.
 
 ### <a name="falconctl"></a>`falconctl`
 
@@ -482,4 +580,64 @@ The falcon sensor version that should be installed.
 
 If true download the required sensor package if current sensor version does not match desired version. False only
 download sensor package when no sensor is installed
+
+## Functions
+
+### <a name="falcon--api_bearer_token"></a>`falcon::api_bearer_token`
+
+Type: Ruby 4.x API
+
+Get a Falcon API bearer token
+
+#### Examples
+
+##### Calling the function
+
+```puppet
+falcon::api_bearer_token(Sensitive('client_id'), Sensitive('client_secret'), 'api.crowdstrike.com', undef, undef)
+```
+
+#### `falcon::api_bearer_token(Sensitive $client_id, Sensitive $client_secret, String $falcon_cloud, Optional[Optional[String]] $proxy_host, Optional[Optional[Integer]] $proxy_port)`
+
+Get a Falcon API bearer token
+
+Returns: `Sensitive` the bearer token
+
+##### Examples
+
+###### Calling the function
+
+```puppet
+falcon::api_bearer_token(Sensitive('client_id'), Sensitive('client_secret'), 'api.crowdstrike.com', undef, undef)
+```
+
+##### `client_id`
+
+Data type: `Sensitive`
+
+the client id used to authenticate with the Falcon API
+
+##### `client_secret`
+
+Data type: `Sensitive`
+
+the client secret used to authenticate with the Falcon API
+
+##### `falcon_cloud`
+
+Data type: `String`
+
+the name of the cloud to use
+
+##### `proxy_host`
+
+Data type: `Optional[Optional[String]]`
+
+the proxy host to use, if any
+
+##### `proxy_port`
+
+Data type: `Optional[Optional[Integer]]`
+
+the proxy port to use, if any
 
