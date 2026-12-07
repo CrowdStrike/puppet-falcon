@@ -191,7 +191,7 @@ This works the same in both `api` and `local` install methods.
 
 On Windows the module sets `install_options` (`/install /quiet /norestart` plus the registration arguments) and `uninstall_options` (`/quiet /norestart`) by default. Both can be overridden in `package_options`.
 
-On Windows the module installs the sensor with its own `falcon_windows` package provider: the built-in `windows` provider plus downgrades and maintenance tokens. The sensor installer refuses in-place downgrades, so `falcon_windows` uninstalls the sensor and then installs the requested version, and the host gets a new AID. A `windows` provider in `package_options` is replaced with `falcon_windows`; any other provider is used as given.
+On Windows the module installs the sensor with its own `falcon_windows` package provider, which extends the built-in `windows` provider with support for downgrades and maintenance tokens. The sensor installer refuses in-place downgrades, so `falcon_windows` uninstalls the sensor and then installs the requested version, and the host gets a new AID. If `package_options` sets `provider` to `windows`, the module uses `falcon_windows` instead. Any other provider is used as given, but it can't be combined with `maintenance_token`.
 
 ```puppet
 $package_options = {

@@ -64,7 +64,7 @@ class falcon::install {
     }
 
     if $facts['kernel'] == 'windows' {
-      # falcon_windows is the windows provider plus downgrades and maintenance tokens.
+      # falcon_windows extends the windows provider with downgrade and maintenance token support.
       $requested_provider = $falcon::package_options['provider']
       if !$requested_provider or $requested_provider in ['windows', 'falcon_windows'] {
         $windows_provider = { 'provider' => 'falcon_windows' }
