@@ -13,7 +13,7 @@ Puppet::Type.type(:falconctl).provide(:linux) do
     # Since falconctl returns something like this: cid="e853jf9h0234jkh045459hjk".
     # We need to extract the cid from the string.
     begin
-      current_cid = (falconctl_cmd '-g', '--cid').strip.gsub(%r{cid="|".}, '')
+      current_cid = (falconctl_cmd '-g', '--cid').to_s.strip.gsub(%r{cid="|".}, '')
     rescue => exception
       Puppet.debug("Exception Class: #{exception.class.name}")
       Puppet.debug("Exception Message: #{exception.message}")
@@ -49,7 +49,7 @@ Puppet::Type.type(:falconctl).provide(:linux) do
 
   def proxy_host
     begin
-      current_proxy_host = (falconctl_cmd '-g', '--aph').strip.split('=')[-1].chomp('.')
+      current_proxy_host = (falconctl_cmd '-g', '--aph').to_s.strip.split('=')[-1].chomp('.')
     rescue => exception
       Puppet.debug("Exception Class: #{exception.class.name}")
       Puppet.debug("Exception Message: #{exception.message}")
@@ -71,7 +71,7 @@ Puppet::Type.type(:falconctl).provide(:linux) do
 
   def proxy_port
     begin
-      current_proxy_port = (falconctl_cmd '-g', '--app').strip.split('=')[-1].chomp('.')
+      current_proxy_port = (falconctl_cmd '-g', '--app').to_s.strip.split('=')[-1].chomp('.')
     rescue => exception
       Puppet.debug("Exception Class: #{exception.class.name}")
       Puppet.debug("Exception Message: #{exception.message}")
@@ -93,7 +93,7 @@ Puppet::Type.type(:falconctl).provide(:linux) do
 
   def proxy_enabled
     begin
-      current_proxy_enabled = (falconctl_cmd '-g', '--apd').strip.split('=')[-1].chomp('.')
+      current_proxy_enabled = (falconctl_cmd '-g', '--apd').to_s.strip.split('=')[-1].chomp('.')
 
       return current_proxy_enabled unless %r{true|false}i.match?(current_proxy_enabled)
 
