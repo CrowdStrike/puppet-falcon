@@ -29,6 +29,7 @@ class falcon::params {
 
   $sensor_dl_proxy_host = undef
   $sensor_dl_proxy_port = undef
+  $maintenance_token = undef
 
   # falcon::config
   $cid = undef

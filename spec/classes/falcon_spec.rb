@@ -218,6 +218,37 @@ describe 'falcon' do
                 it { is_expected.to contain_package('falcon').with_install_options(['test']) }
               end
 
+              it { is_expected.to contain_package('falcon').with_uninstall_options(['/quiet', '/norestart']) }
+
+              context 'allow uninstall_options to be overridden' do
+                let(:params) do
+                  super().merge(package_options: { 'uninstall_options' => ['/foo'] })
+                end
+
+                it { is_expected.to contain_package('falcon').with_uninstall_options(['/foo']) }
+              end
+
+              context 'with version_manage the version is the one the installer registers' do
+                let(:params) { super().merge(version_manage: true) }
+
+                it { is_expected.to contain_package('falcon').with_ensure('4.1.4404.0') }
+                it { is_expected.to contain_sensor_download('Download Sensor Package').with_version('4.1.4404.0') }
+              end
+
+              it { is_expected.to contain_package('falcon').with_provider('falcon_windows') }
+
+              context 'with package_options provider windows' do
+                let(:params) { super().merge(package_options: { 'provider' => 'windows' }) }
+
+                it { is_expected.to contain_package('falcon').with_provider('falcon_windows') }
+              end
+
+              context 'with package_options provider chocolatey' do
+                let(:params) { super().merge(package_options: { 'provider' => 'chocolatey' }) }
+
+                it { is_expected.to contain_package('falcon').with_provider('chocolatey') }
+              end
+
               context 'no cid provided' do
                 let(:params) do
                   super().merge(cid: :undef)
@@ -234,7 +265,7 @@ describe 'falcon' do
                 super().merge(version_decrement: 0, version_manage: true)
               end
 
-              it { is_expected.to contain_package('falcon').with_ensure(%r{#{mock_versions[0]}}) }
+              it { is_expected.to contain_package('falcon').with_ensure(%r{#{(os_facts[:kernel] == 'windows') ? '4.1.4404.0' : mock_versions[0]}}) }
             end
 
             context 'when version_decrement is 1' do
@@ -242,7 +273,7 @@ describe 'falcon' do
                 super().merge(version_decrement: 1, version_manage: true)
               end
 
-              it { is_expected.to contain_package('falcon').with_ensure(%r{#{mock_versions[1]}}) }
+              it { is_expected.to contain_package('falcon').with_ensure(%r{#{(os_facts[:kernel] == 'windows') ? '3.9.4404.0' : mock_versions[1]}}) }
             end
           end
 
@@ -399,6 +430,134 @@ describe 'falcon' do
           let(:params) { super().merge('service_manage' => false) }
 
           it { is_expected.not_to contain_service('falcon') }
+        end
+      end
+
+      describe 'maintenance_token' do
+        let(:oauth_url) { %r{crowdstrike.com/oauth2/token} }
+        let(:token_params) { { install_method: 'local', maintenance_token: 'abc' } }
+        let(:params) { super().merge(token_params) }
+
+        context 'when unset' do
+          let(:params) { super().reject { |k, _| k == :maintenance_token } }
+
+          it { is_expected.to compile.with_all_deps }
+          it { is_expected.to have_falcon_maintenance_token_resource_count(0) }
+          if os_facts[:kernel] == 'windows'
+            it { is_expected.to contain_package('falcon').with_provider('falcon_windows') }
+          else
+            it { is_expected.to contain_package('falcon').without_provider }
+          end
+        end
+
+        if os_facts[:kernel] == 'Darwin'
+          context 'with a token' do
+            it { is_expected.to compile.and_raise_error(%r{maintenance_token is supported on Linux and Windows only}) }
+          end
+        elsif os_facts[:kernel] == 'Linux'
+          context 'with a literal token and install_method=local' do
+            it 'makes no OAuth call' do
+              catalogue
+              expect(a_request(:post, oauth_url)).not_to have_been_made
+            end
+
+            it { is_expected.to compile.with_all_deps }
+            it { is_expected.to contain_falcon_maintenance_token('falcon package').with_prior_to(['Package[falcon]']).with_bearer_token(nil) }
+            it { is_expected.to contain_falcon_maintenance_token('falcon config').with_prior_to(['Falconctl[falcon]']).with_bearer_token(nil) }
+            it { is_expected.to contain_falcon_maintenance_token('falcon package').with_token(sensitive('abc')) }
+          end
+
+          context 'with a Sensitive token' do
+            let(:token_params) { { install_method: 'local', maintenance_token: sensitive('abc') } }
+
+            it { is_expected.to compile.with_all_deps }
+            it { is_expected.to contain_falcon_maintenance_token('falcon package').with_token(sensitive('abc')) }
+          end
+
+          context 'with host and install_method=api' do
+            let(:token_params) { { install_method: 'api', maintenance_token: 'host' } }
+
+            it 'makes one OAuth call' do
+              catalogue
+              expect(a_request(:post, oauth_url)).to have_been_made.once
+            end
+
+            it { is_expected.to compile.with_all_deps }
+            it { is_expected.to contain_falcon_maintenance_token('falcon package').with_bearer_token(sensitive('example')) }
+            it { is_expected.to contain_falcon_maintenance_token('falcon config').with_bearer_token(sensitive('example')) }
+            it { is_expected.to contain_sensor_download('Download Sensor Package').that_comes_before('Falcon_maintenance_token[falcon package]') }
+          end
+
+          context 'with host and install_method=local' do
+            let(:token_params) { { install_method: 'local', maintenance_token: 'host' } }
+
+            it 'makes one OAuth call' do
+              catalogue
+              expect(a_request(:post, oauth_url)).to have_been_made.once
+            end
+
+            it { is_expected.to compile.with_all_deps }
+            it { is_expected.to contain_falcon_maintenance_token('falcon package').with_bearer_token(sensitive('example')) }
+            it { is_expected.to contain_falcon_maintenance_token('falcon config').with_bearer_token(sensitive('example')) }
+          end
+
+          context 'with host, package_manage=false and config_manage=true' do
+            let(:token_params) { { install_method: 'local', maintenance_token: 'host', package_manage: false } }
+
+            it { is_expected.to compile.with_all_deps }
+            it { is_expected.not_to contain_falcon_maintenance_token('falcon package') }
+            it { is_expected.to contain_falcon_maintenance_token('falcon config').with_bearer_token(sensitive('example')) }
+          end
+
+          context 'with host, package_manage=false and config_manage=false' do
+            let(:token_params) { { install_method: 'local', maintenance_token: 'host', package_manage: false, config_manage: false } }
+
+            it 'makes no OAuth call' do
+              catalogue
+              expect(a_request(:post, oauth_url)).not_to have_been_made
+            end
+
+            it { is_expected.to compile.with_all_deps }
+            it { is_expected.to have_falcon_maintenance_token_resource_count(0) }
+          end
+        end
+
+        if os_facts[:kernel] != 'Darwin'
+          ['host', 'bulk'].each do |keyword|
+            context "with #{keyword} and no credentials" do
+              let(:token_params) { { install_method: 'local', maintenance_token: keyword } }
+              let(:params) { super().merge(client_id: :undef, client_secret: :undef) }
+
+              it { is_expected.to compile.and_raise_error(%r{maintenance_token 'host' and 'bulk' require client_id and client_secret}) }
+            end
+          end
+        end
+
+        if os_facts[:kernel] == 'windows'
+          context 'with a literal token' do
+            it { is_expected.to compile.with_all_deps }
+            it { is_expected.to contain_package('falcon').with_provider('falcon_windows') }
+            it { is_expected.to contain_falcon_maintenance_token('falcon package').with_prior_to(['Package[falcon]']) }
+            it { is_expected.not_to contain_falcon_maintenance_token('falcon config') }
+          end
+
+          context 'with a Sensitive token' do
+            let(:token_params) { { install_method: 'local', maintenance_token: sensitive('abc') } }
+
+            it { is_expected.to contain_falcon_maintenance_token('falcon package').with_token(sensitive('abc')) }
+          end
+
+          context 'with package_options provider chocolatey' do
+            let(:params) { super().merge(package_options: { 'provider' => 'chocolatey' }) }
+
+            it { is_expected.to compile.and_raise_error(%r{maintenance_token on Windows requires the windows package provider}) }
+          end
+
+          context 'with package_options provider windows' do
+            let(:params) { super().merge(package_options: { 'provider' => 'windows' }) }
+
+            it { is_expected.to contain_package('falcon').with_provider('falcon_windows') }
+          end
         end
       end
     end

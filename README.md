@@ -189,6 +189,10 @@ You can override any parameter that is passed to the `package` resource using th
 
 This works the same in both `api` and `local` install methods.
 
+On Windows the module sets `install_options` (`/install /quiet /norestart` plus the registration arguments) and `uninstall_options` (`/quiet /norestart`) by default. Both can be overridden in `package_options`.
+
+On Windows the module installs the sensor with its own `falcon_windows` package provider, which extends the built-in `windows` provider with support for downgrades and maintenance tokens. The sensor installer refuses in-place downgrades, so `falcon_windows` uninstalls the sensor and then installs the requested version, and the host gets a new AID. If `package_options` sets `provider` to `windows`, the module uses `falcon_windows` instead. Any other provider is used as given, but it can't be combined with `maintenance_token`.
+
 ```puppet
 $package_options = {
   'provider' => 'rpm',
@@ -234,6 +238,79 @@ class {'falcon':
   # ... other required params
 }
 ```
+
+---
+
+### Maintenance tokens (uninstall protection)
+
+Sensors in a policy with uninstall and maintenance protection reject package and configuration changes unless a maintenance token is supplied. Set `maintenance_token` so puppet can still upgrade, downgrade, remove and reconfigure the sensor.
+
+`maintenance_token` accepts three forms:
+
+- `host`: reveals this host's own token from the Falcon API, looked up by the sensor's AID.
+- `bulk`: reveals the bulk maintenance token. Required when the sensor is in bulk maintenance mode, where only the bulk token is accepted.
+- Any other string: used as the literal token.
+
+```puppet
+class {'falcon':
+  maintenance_token => 'host',
+  # ... other required params
+}
+```
+
+```yaml
+# Hiera
+falcon::maintenance_token: host
+```
+
+Store a literal token encrypted, for example with Hiera eyaml, and convert it to `Sensitive` so it is redacted from logs and reports:
+
+```yaml
+lookup_options:
+  falcon::maintenance_token:
+    convert_to: Sensitive
+
+falcon::maintenance_token: ENC[PKCS7,...]
+```
+
+`host` and `bulk` require `client_id` and `client_secret` with the `Sensor update policies: Write` scope, even when `install_method` is `local`. Every reveal is audit-logged in Falcon.
+
+On Linux the token is applied with `falconctl` only when the package or `falconctl` settings are about to change and protection is armed (or its status can't be read for 60 seconds). A run with nothing to change applies no token and reveals nothing; a resource with `noop` set counts as unchanged. On Windows the `falcon_windows` package provider passes the token to the installer as `MAINTENANCE_TOKEN` on every upgrade, downgrade and uninstall, except that `host` passes none when the sensor has no AID (it never registered, so no policy protects it); another package provider in `package_options` fails the run.
+
+With `install_method => local`, or with `package_manage => false` and `config_manage` on Linux, `host` and `bulk` make one extra OAuth call per compile to get a bearer token. With `api` and `package_manage` enabled, the download's bearer token is reused.
+
+On Linux, if the package or `falconctl` change fails after the token was applied, the sensor stays unarmed until its next restart. The run warns when a token was applied and the sensor is still unarmed 60 seconds after the last change, for example with `service_manage => false`.
+
+To remove a protected sensor, stop managing its configuration and service as well:
+
+```puppet
+class { 'falcon':
+  maintenance_token => 'host',
+  config_manage     => false,
+  service_manage    => false,
+  package_options   => { 'ensure' => 'absent' },
+  # ... other required params
+}
+```
+
+A literal token is stored in plain text in the compiled catalog and in the agent's cached catalog; `Sensitive` only redacts logs and reports. Compiling with `--debug` also logs Hiera lookup values, including a literal token, because Puppet's lookup debugging prints each value it finds. `host` and `bulk` keep the token out of the catalog: it is revealed on the agent, only when a change needs it. The catalog does hold a short-lived (30 minute) API bearer token, as it already does for the `api` install method.
+
+To guard your own resources, declare `falcon_maintenance_token` directly. It applies the token before any resource in `prior_to` changes. On Linux it works with any package provider; on Windows set `provider => 'falcon_windows'` on the sensor's package.
+
+```puppet
+falcon_maintenance_token { 'falcon tags':
+  token        => 'host',
+  prior_to     => [Falconctl['falcon']],
+  bearer_token => falcon::api_bearer_token($client_id, $client_secret, 'api.crowdstrike.com'),
+  falcon_cloud => 'api.crowdstrike.com',
+}
+```
+
+`falconctl` accepts the token only on its command line. On Linux the token is visible in the process list (`/proc/<pid>/cmdline`) for the second or so `falconctl` runs, and for up to 60 seconds of retries right after a sensor upgrade. Any local user can read it unless `/proc` is mounted with `hidepid=1` or `hidepid=2`. On Windows the installer's command line is visible to administrators only; Puppet's `--debug` output shows it as `[redacted]`. Process auditing that records command lines (auditd `execve` rules, Windows event 4688 with command-line logging, Sysmon, EDR telemetry) keeps a copy of the token wherever those logs go. Prefer `host` over `bulk` or a literal bulk token: a host token only unlocks that one host, while the bulk token works on every host in bulk maintenance mode.
+
+Policy changes, such as enabling bulk maintenance mode, can take 30 minutes or more to reach the sensor. A token rejected by the sensor fails the run until the policy and token agree.
+
+macOS is not supported.
 
 ---
 

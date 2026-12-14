@@ -14,5 +14,12 @@ class falcon::config {
       tags               => $falcon::tags,
       tag_membership     => $falcon::tag_membership,
     }
+
+    if $falcon::maintenance_token_value {
+      falcon_maintenance_token { 'falcon config':
+        prior_to => [Falconctl['falcon']],
+        *        => $falcon::install::maintenance_token_params,
+      }
+    }
   }
 }
