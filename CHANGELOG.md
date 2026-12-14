@@ -11,11 +11,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) a
 
 ### Added
 
+- Add Ubuntu 26.04 [#128](https://github.com/CrowdStrike/puppet-falcon/pull/128) ([bwitt](https://github.com/bwitt))
 - Add maintenance_token support for uninstall-protected sensors [#126](https://github.com/CrowdStrike/puppet-falcon/pull/126) ([ffalor](https://github.com/ffalor))
 
 ### Fixed
 
 - Fix proxy settings example rendering in README [#129](https://github.com/CrowdStrike/puppet-falcon/pull/129) ([ffalor](https://github.com/ffalor))
+- falconctl: return plain Strings from property getters [#127](https://github.com/CrowdStrike/puppet-falcon/pull/127) ([trident523](https://github.com/trident523))
 
 ### Other
 
@@ -23,6 +25,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) a
 - Update acceptance-tests.yml [#118](https://github.com/CrowdStrike/puppet-falcon/pull/118) ([ffalor](https://github.com/ffalor))
 - Fix devcontainer [#115](https://github.com/CrowdStrike/puppet-falcon/pull/115) ([bwitt](https://github.com/bwitt))
 - Remove deprecated `set-output` [#111](https://github.com/CrowdStrike/puppet-falcon/pull/111) ([bwitt](https://github.com/bwitt))
+- Add tests for `sensor_download` [#110](https://github.com/CrowdStrike/puppet-falcon/pull/110) ([bwitt](https://github.com/bwitt))
 
 ## [v0.13.0](https://github.com/CrowdStrike/puppet-falcon/tree/v0.13.0) - 2025-09-01
 
