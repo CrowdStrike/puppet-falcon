@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
+## [v0.14.0](https://github.com/CrowdStrike/puppet-falcon/tree/v0.14.0) - 2026-12-14
+
+[Full Changelog](https://github.com/CrowdStrike/puppet-falcon/compare/v0.13.0...v0.14.0)
+
+### Added
+
+- Add maintenance_token support for uninstall-protected sensors [#126](https://github.com/CrowdStrike/puppet-falcon/pull/126) ([ffalor](https://github.com/ffalor))
+
+### Fixed
+
+- Fix proxy settings example rendering in README [#129](https://github.com/CrowdStrike/puppet-falcon/pull/129) ([ffalor](https://github.com/ffalor))
+
+### Other
+
+- Update CI to Ruby 3.3 and pin actions to commit SHAs [#125](https://github.com/CrowdStrike/puppet-falcon/pull/125) ([ffalor](https://github.com/ffalor))
+- Update acceptance-tests.yml [#118](https://github.com/CrowdStrike/puppet-falcon/pull/118) ([ffalor](https://github.com/ffalor))
+- Fix devcontainer [#115](https://github.com/CrowdStrike/puppet-falcon/pull/115) ([bwitt](https://github.com/bwitt))
+- Remove deprecated `set-output` [#111](https://github.com/CrowdStrike/puppet-falcon/pull/111) ([bwitt](https://github.com/bwitt))
+
 ## [v0.13.0](https://github.com/CrowdStrike/puppet-falcon/tree/v0.13.0) - 2025-09-01
 
 [Full Changelog](https://github.com/CrowdStrike/puppet-falcon/compare/v0.12.0...v0.13.0)
