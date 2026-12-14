@@ -343,14 +343,16 @@ You can use the `proxy_host`, `proxy_port`, and `proxy_enabled` parameters to co
 
 > **Note** Mac installs have no proxy settings specific to the agent. Instead it uses the OS's proxy settings. Passing values to these parameters won't configure any proxy settings for Mac.
 
+```puppet
 class {'falcon':
-  cid                => 'AJKQUI123JFKSDFJK`,
-  provisioning_token => '1234567890,'
+  cid                => 'AJKQUI123JFKSDFJK',
+  provisioning_token => '1234567890',
   proxy_host         => 'neptune.example.com',
   proxy_port         => '8080',
-  proxy_enabled      => true
+  proxy_enabled      => true,
   # ... other required params
 }
+```
 
 ---
 
